@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import '../config/agent_config.dart';
 import '../memory/context_window_manager.dart';
+import '../models/chat_message.dart';
 import '../ollama/ollama_client.dart';
 import '../tools/tool_registry.dart';
 
@@ -87,23 +90,101 @@ Regras obrigatórias:
     required String sessionId,
     required String userMessage,
   }) async {
-    // TODO(Parte 4): Implemente o loop agêntico (Tool Calling) até `config.maxAgentIterations`.
-    // Passos esperados:
-    // 1. Adicione `ChatMessage.user(userMessage)` na sessão via `contextWindowManager`.
-    // 2. Em um `for (var iteration = 1; iteration <= config.maxAgentIterations; iteration++)`:
-    //    a) Monte a janela controlada com `contextWindowManager.buildWindow(...)`.
-    //    b) Chame `ollamaClient.chat(messages: window.messages, tools: toolRegistry.ollamaSchemas, temperature: 0.2)`.
-    //    c) Acumule `promptEvalCount` e `evalCount`.
-    //    d) Se `response.message.hasToolCalls`:
-    //       - Salve `response.message` na sessão.
-    //       - Para cada `toolCall`, execute `await toolRegistry.execute(...)`,
-    //         registre em `ExecutedToolRecord` e salve `ChatMessage.tool(...)` na sessão.
-    //       - Continue para a próxima iteração.
-    //    e) Se não houver `toolCalls`:
-    //       - Salve a resposta do assistente na sessão e retorne `AgentExecutionResult`.
-    // 3. Se atingir `config.maxAgentIterations`, retorne uma resposta segura de fallback.
-    throw UnimplementedError(
-      'Parte 4: implemente AgentService.run em lib/src/services/agent_service.dart',
+    contextWindowManager.addMessage(sessionId, ChatMessage.user(userMessage));
+
+    final toolsExecuted = <ExecutedToolRecord>[];
+    var totalPromptTokens = 0;
+    var totalCompletionTokens = 0;
+    var modelName = config.ollamaModel;
+    var lastWindowUsage = <String, dynamic>{};
+
+    for (var iteration = 1;
+        iteration <= config.maxAgentIterations;
+        iteration++) {
+      final window = contextWindowManager.buildWindow(
+        sessionId,
+        systemPrompt: systemPrompt,
+        maxTokens: config.maxContextTokens,
+      );
+      lastWindowUsage = window.toJson();
+
+      final response = await ollamaClient.chat(
+        messages: window.messages,
+        tools: toolRegistry.ollamaSchemas,
+        temperature: 0.2,
+      );
+
+      if (response.model.isNotEmpty) {
+        modelName = response.model;
+      }
+      totalPromptTokens += response.promptEvalCount;
+      totalCompletionTokens += response.evalCount;
+
+      final assistantMsg = response.message;
+      if (assistantMsg.hasToolCalls) {
+        contextWindowManager.addMessage(sessionId, assistantMsg);
+
+        for (final toolCall in assistantMsg.toolCalls!) {
+          final toolName = toolCall.function.name;
+          final toolArgs = toolCall.function.arguments;
+          final toolResult = await toolRegistry.execute(toolName, toolArgs);
+
+          toolsExecuted.add(
+            ExecutedToolRecord(
+              name: toolName,
+              arguments: toolArgs,
+              result: toolResult,
+            ),
+          );
+
+          contextWindowManager.addMessage(
+            sessionId,
+            ChatMessage.tool(
+              toolName: toolName,
+              content: jsonEncode(toolResult),
+            ),
+          );
+        }
+        continue;
+      }
+
+      final finalAnswer = assistantMsg.content.trim().isNotEmpty
+          ? assistantMsg.content.trim()
+          : 'Atendimento processado, mas o modelo não gerou texto final.';
+
+      contextWindowManager.addMessage(
+        sessionId,
+        ChatMessage.assistant(finalAnswer),
+      );
+
+      return AgentExecutionResult(
+        sessionId: sessionId,
+        answer: finalAnswer,
+        iterations: iteration,
+        toolsExecuted: toolsExecuted,
+        contextUsage: lastWindowUsage,
+        model: modelName,
+        totalPromptTokens: totalPromptTokens,
+        totalCompletionTokens: totalCompletionTokens,
+      );
+    }
+
+    const fallbackAnswer =
+        'Não foi possível concluir o atendimento dentro do limite máximo de iterações. Por favor, reformule sua solicitação ou contate a recepção da Clínica VidaLocal.';
+    contextWindowManager.addMessage(
+      sessionId,
+      ChatMessage.assistant(fallbackAnswer),
+    );
+
+    return AgentExecutionResult(
+      sessionId: sessionId,
+      answer: fallbackAnswer,
+      iterations: config.maxAgentIterations,
+      toolsExecuted: toolsExecuted,
+      contextUsage: lastWindowUsage,
+      model: modelName,
+      totalPromptTokens: totalPromptTokens,
+      totalCompletionTokens: totalCompletionTokens,
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../config/agent_config.dart';
 import '../memory/context_window_manager.dart';
+import '../models/chat_message.dart';
 import '../ollama/ollama_client.dart';
 
 /// Evento Server-Sent Event (SSE) emitido pelo endpoint `POST /api/chat/stream`.
@@ -67,18 +68,53 @@ Se identificar dor no peito, falta de ar intensa ou risco iminente, oriente proc
   Stream<ChatStreamEvent> streamReply({
     required String sessionId,
     required String userMessage,
-  }) {
-    // TODO(Parte 3): Transforme em `async*` e conecte o stream do Ollama ao SSE.
-    // Dicas:
-    // 1. Salve a mensagem do usuário em `contextWindowManager.addMessage`.
-    // 2. Monte a janela controlada com `contextWindowManager.buildWindow(...)`.
-    // 3. Itere sobre `ollamaClient.chatStream(messages: window.messages, temperature: 0.3)`.
-    // 4. Para cada chunk com `content` não vazio, acumule em `StringBuffer` e dê `yield ChatStreamEvent.token(chunk.content)`.
-    // 5. Quando `chunk.done == true`, salve a resposta completa do assistente no histórico
-    //    e dê `yield ChatStreamEvent.done(...)`.
-    // 6. Envolva em try/catch emitindo `ChatStreamEvent.error(...)` em falhas durante o stream.
-    throw UnimplementedError(
-      'Parte 3: implemente ChatStreamService.streamReply em lib/src/services/chat_stream_service.dart',
+  }) async* {
+    contextWindowManager.addMessage(sessionId, ChatMessage.user(userMessage));
+    final window = contextWindowManager.buildWindow(
+      sessionId,
+      systemPrompt: systemPrompt,
+      maxTokens: config.maxContextTokens,
     );
+
+    final buffer = StringBuffer();
+    var promptTokens = 0;
+    var completionTokens = 0;
+    var durationMs = 0;
+
+    try {
+      await for (final chunk in ollamaClient.chatStream(
+        messages: window.messages,
+        temperature: 0.3,
+      )) {
+        if (chunk.content.isNotEmpty) {
+          buffer.write(chunk.content);
+          yield ChatStreamEvent.token(chunk.content);
+        }
+
+        if (chunk.done) {
+          promptTokens = chunk.promptEvalCount;
+          completionTokens = chunk.evalCount;
+          durationMs = chunk.durationMs;
+        }
+      }
+
+      final fullReply = buffer.toString();
+      if (fullReply.isNotEmpty) {
+        contextWindowManager.addMessage(
+          sessionId,
+          ChatMessage.assistant(fullReply),
+        );
+      }
+
+      yield ChatStreamEvent.done(
+        sessionId: sessionId,
+        promptTokens: promptTokens,
+        completionTokens: completionTokens,
+        durationMs: durationMs,
+        contextUsage: window.toJson(),
+      );
+    } catch (e) {
+      yield ChatStreamEvent.error(e.toString());
+    }
   }
 }

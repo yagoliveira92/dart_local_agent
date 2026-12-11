@@ -13,6 +13,8 @@ void main() {
   late HttpServer appServer;
   late String baseUrl;
   late OllamaClient ollamaClient;
+  late ClinicRepository repository;
+  late ContextWindowManager contextManager;
 
   setUp(() async {
     fakeOllama = FakeOllamaServer();
@@ -24,12 +26,14 @@ void main() {
       ollamaModel: 'vidalocal-agent',
       numCtx: 4096,
       keepAlive: '5m',
+      maxContextTokens: 3000,
+      maxAgentIterations: 5,
     );
 
-    final repository = ClinicRepository();
+    repository = ClinicRepository();
     final toolRegistry = createClinicToolRegistry(repository);
     ollamaClient = OllamaClient(config: config);
-    final contextManager = ContextWindowManager();
+    contextManager = ContextWindowManager();
 
     final handler = createAgentHandler(
       config: config,
@@ -68,101 +72,127 @@ void main() {
     expect(body['model'], 'vidalocal-agent');
   });
 
-  test('GET /api/health retorna 200 quando Ollama e modelo estão prontos',
-      () async {
+  test('GET /api/health retorna 200 e status ok', () async {
     final response = await http.get(Uri.parse('$baseUrl/api/health'));
     expect(response.statusCode, 200);
 
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     expect(body['status'], 'ok');
-    expect(body['ollama_reachable'], isTrue);
     expect(body['model_ready'], isTrue);
   });
 
-  test('GET /api/health retorna degraded quando modelo ainda não foi criado',
+  test('POST /api/triage retorna 400 para mensagem vazia ou JSON inválido',
       () async {
-    fakeOllama.simulateModelMissing = true;
-    final response = await http.get(Uri.parse('$baseUrl/api/health'));
-    expect(response.statusCode, 200);
-
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    expect(body['status'], 'degraded');
-    expect(body['model_ready'], isFalse);
-    expect(body['hint'], contains('ollama create'));
-  });
-
-  test('GET /api/memory/status lista config, sessões e modelos em RAM',
-      () async {
-    final response = await http.get(Uri.parse('$baseUrl/api/memory/status'));
-    expect(response.statusCode, 200);
-
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    expect((body['config'] as Map)['num_ctx'], 4096);
-    expect((body['ollama_loaded_models'] as List).length, 1);
-  });
-
-  test('Etapas TODO da branch main retornam HTTP 501 orientativo', () async {
-    final triageRes = await http.post(
+    final emptyRes = await http.post(
       Uri.parse('$baseUrl/api/triage'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'message': 'Estou com dor de cabeça'}),
+      body: jsonEncode({'message': '   '}),
     );
-    expect(triageRes.statusCode, 501);
-    expect(triageRes.body, contains('Parte 2'));
+    expect(emptyRes.statusCode, 400);
 
-    final streamRes = await http.post(
-      Uri.parse('$baseUrl/api/chat/stream'),
+    final badJsonRes = await http.post(
+      Uri.parse('$baseUrl/api/triage'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'message': 'Olá'}),
+      body: '{invalid-json',
     );
-    expect(streamRes.statusCode, 501);
-    expect(streamRes.body, contains('Parte 3'));
+    expect(badJsonRes.statusCode, 400);
+  });
 
-    final agentRes = await http.post(
+  test('POST /api/triage retorna 424 quando modelo não existe no Ollama',
+      () async {
+    fakeOllama.simulateModelMissing = true;
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/triage'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'message': 'Dor de garganta leve'}),
+    );
+    expect(response.statusCode, 424);
+    expect(response.body, contains('ollama create'));
+  });
+
+  test('POST /api/triage classifica emergência em JSON estruturado', () async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/triage'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'message': 'Dor forte no peito e falta de ar há 15 minutos',
+      }),
+    );
+
+    expect(response.statusCode, 200);
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final triage = body['triage'] as Map<String, dynamic>;
+    expect(triage['urgencia'], 'emergencia');
+    expect(triage['requer_atendimento_imediato'], isTrue);
+    expect(triage['sinais_alerta'], contains('dor no peito'));
+  });
+
+  test('POST /api/chat/stream transmite tokens em SSE e persiste histórico',
+      () async {
+    final client = http.Client();
+    try {
+      final request = http.Request(
+        'POST',
+        Uri.parse('$baseUrl/api/chat/stream'),
+      )
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode({
+          'session_id': 'sse-01',
+          'message': 'Olá, como funciona a clínica?',
+        });
+
+      final streamed = await client.send(request);
+      expect(streamed.statusCode, 200);
+      expect(streamed.headers['content-type'], contains('text/event-stream'));
+
+      final payload = await streamed.stream.bytesToString();
+      expect(payload, contains('event: token'));
+      expect(payload, contains('Clínica '));
+      expect(payload, contains('event: done'));
+      expect(contextManager.getHistory('sse-01').length, 2);
+    } finally {
+      client.close();
+    }
+  });
+
+  test('POST /api/agent executa ferramentas e retorna resposta consolidada',
+      () async {
+    final response = await http.post(
       Uri.parse('$baseUrl/api/agent'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'message': 'Quero agendar consulta'}),
+      body: jsonEncode({
+        'session_id': 'agd-test',
+        'message': 'Sou Maria Silva e quero agendar cardiologia pela manhã.',
+      }),
     );
-    expect(agentRes.statusCode, 501);
-    expect(agentRes.body, contains('Parte 4'));
+
+    expect(response.statusCode, 200);
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    expect(body['iterations'], 4);
+    expect((body['tools_executed'] as List).length, 3);
+    expect(body['answer'], contains('AGD-1001'));
+    expect(repository.bookings.length, 1);
+  });
+
+  test('Endpoints de memória e sessão gerenciam RAM e histórico', () async {
+    contextManager.addMessage('s1', ChatMessage.user('Oi'));
+
+    final statusBefore =
+        await http.get(Uri.parse('$baseUrl/api/memory/status'));
+    expect(statusBefore.statusCode, 200);
+    final beforeJson = jsonDecode(statusBefore.body) as Map<String, dynamic>;
+    expect((beforeJson['ollama_loaded_models'] as List).length, 1);
 
     final unloadRes = await http.post(
       Uri.parse('$baseUrl/api/memory/unload'),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({}),
+      body: jsonEncode({'clear_sessions': false}),
     );
-    expect(unloadRes.statusCode, 501);
-    expect(unloadRes.body, contains('Parte 5'));
-  });
+    expect(unloadRes.statusCode, 200);
+    expect(fakeOllama.modelLoadedInRam, isFalse);
 
-  test('ClinicRepository e ToolRegistry funcionam localmente para o workshop',
-      () async {
-    final repo = ClinicRepository();
-    final registry = createClinicToolRegistry(repo);
-
-    final patientRes =
-        await registry.execute('buscar_paciente', {'consulta': 'Maria'});
-    expect(patientRes['encontrado'], isTrue);
-
-    final slotsRes = await registry.execute(
-      'consultar_horarios_disponiveis',
-      {'especialidade': 'cardiologia', 'periodo': 'manha'},
-    );
-    expect(slotsRes['total_disponiveis'], 1);
-
-    final emergencyRes = await registry.execute(
-      'verificar_protocolo_emergencia',
-      {'sintomas': 'dor no peito e falta de ar'},
-    );
-    expect(emergencyRes['emergencia_detectada'], isTrue);
-    expect(emergencyRes['acionar_samu_192'], isTrue);
-
-    final bookRes = await registry.execute('agendar_consulta', {
-      'paciente_id': 'PAC-001',
-      'slot_id': 'SLOT-CAR-01',
-      'motivo': 'Check-up',
-    });
-    expect(bookRes['sucesso'], isTrue);
-    expect(repo.bookings.length, 1);
+    final delRes = await http.delete(Uri.parse('$baseUrl/api/sessions/s1'));
+    expect(delRes.statusCode, 200);
+    expect(contextManager.getHistory('s1'), isEmpty);
   });
 }

@@ -57,14 +57,15 @@ class ContextWindowManager {
     return total;
   }
 
-  /// Adiciona uma mensagem ao histórico da sessão.
+  /// Adiciona uma mensagem ao histórico da sessão aplicando despejo LRU.
   void addMessage(String sessionId, ChatMessage message) {
     final existing = _sessions.remove(sessionId) ?? <ChatMessage>[];
     existing.add(message);
     _sessions[sessionId] = existing;
 
-    // TODO(Parte 5): Garanta que o total de sessões nunca ultrapasse `maxSessions`,
-    // removendo a sessão menos recentemente usada (`_sessions.keys.first`) quando exceder.
+    while (_sessions.length > maxSessions) {
+      _sessions.remove(_sessions.keys.first);
+    }
   }
 
   List<ChatMessage> getHistory(String sessionId) =>
@@ -101,36 +102,54 @@ class ContextWindowManager {
     };
   }
 
-  /// Constrói a lista de mensagens respeitando `maxTokens`.
-  ///
-  /// Na versão inicial (`main`), este método retorna TODO o histórico sem
-  /// truncamento (comportamento ingênuo que pode estourar `num_ctx` e RAM).
+  /// Constrói a janela deslizante respeitando `maxTokens` e preservando o system prompt.
   ContextWindowResult buildWindow(
     String sessionId, {
     required String systemPrompt,
     required int maxTokens,
   }) {
-    // TODO(Parte 5): Substitua esta implementação ingênua por uma janela deslizante:
-    // 1. Sempre preserve a mensagem `systemPrompt` no índice 0 e desconte seus tokens do orçamento.
-    // 2. Percorra o histórico de trás para frente (do mais recente ao mais antigo) adicionando
-    //    mensagens enquanto `usedTokens + msgTokens <= maxTokens`.
-    // 3. Cuidado crítico com Tool Calling: nunca deixe uma mensagem `role == 'tool'` órfã
-    //    no início da janela (sem sua mensagem `assistant` com `toolCalls` imediatamente anterior).
-    //    Se sobrar um `'tool'` órfão no início da janela recortada, descarte-o e contabilize em `droppedMessages`.
-    // 4. Retorne `ContextWindowResult` com `estimatedTokens` e `droppedMessages` reais.
     final systemMessage = ChatMessage.system(systemPrompt);
+    final systemTokens = estimateMessageTokens(systemMessage);
     final history = _sessions[sessionId] ?? const <ChatMessage>[];
-    final allMessages = <ChatMessage>[systemMessage, ...history];
-    final estimated = allMessages.fold<int>(
-      0,
-      (sum, msg) => sum + estimateMessageTokens(msg),
-    );
+
+    if (history.isEmpty) {
+      return ContextWindowResult(
+        messages: [systemMessage],
+        estimatedTokens: systemTokens,
+        maxTokens: maxTokens,
+        droppedMessages: 0,
+      );
+    }
+
+    var usedTokens = systemTokens;
+    final selectedReversed = <ChatMessage>[];
+
+    for (var i = history.length - 1; i >= 0; i--) {
+      final msg = history[i];
+      final msgTokens = estimateMessageTokens(msg);
+      if (usedTokens + msgTokens > maxTokens) {
+        break;
+      }
+      selectedReversed.add(msg);
+      usedTokens += msgTokens;
+    }
+
+    final selected = selectedReversed.reversed.toList();
+
+    // Evita deixar mensagens `role == 'tool'` órfãs no início da janela
+    // (sem sua mensagem `assistant` com `toolCalls` imediatamente anterior).
+    while (selected.isNotEmpty && selected.first.role == 'tool') {
+      final orphan = selected.removeAt(0);
+      usedTokens -= estimateMessageTokens(orphan);
+    }
+
+    final dropped = history.length - selected.length;
 
     return ContextWindowResult(
-      messages: allMessages,
-      estimatedTokens: estimated,
+      messages: [systemMessage, ...selected],
+      estimatedTokens: usedTokens,
       maxTokens: maxTokens,
-      droppedMessages: 0,
+      droppedMessages: dropped,
     );
   }
 }

@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import '../models/chat_message.dart';
+import '../models/ollama_models.dart';
 import '../models/triage_result.dart';
 import '../ollama/ollama_client.dart';
 
@@ -44,14 +48,41 @@ Regras:
 ''';
 
   Future<TriageResponse> analyzePatientMessage(String message) async {
-    // TODO(Parte 2): Implemente a triagem estruturada chamando `ollamaClient.chat`.
-    // Dicas:
-    // 1. Monte `[ChatMessage.system(systemPrompt), ChatMessage.user(message)]`.
-    // 2. Passe `format: TriageResult.jsonSchema` e `temperature: 0.1`.
-    // 3. Faça `jsonDecode` do `response.message.content` (removendo eventuais cercas ```json).
-    // 4. Converta para `TriageResult.fromJson(...)` e retorne `TriageResponse`.
-    throw UnimplementedError(
-      'Parte 2: implemente TriageService.analyzePatientMessage em lib/src/services/triage_service.dart',
+    final response = await ollamaClient.chat(
+      messages: [
+        ChatMessage.system(systemPrompt),
+        ChatMessage.user(message),
+      ],
+      format: TriageResult.jsonSchema,
+      temperature: 0.1,
     );
+
+    final cleaned = _stripMarkdownCodeFences(response.message.content);
+    final decoded = jsonDecode(cleaned);
+    if (decoded is! Map) {
+      throw const OllamaException(
+        'O modelo não retornou um objeto JSON válido na triagem.',
+      );
+    }
+
+    final result = TriageResult.fromJson(Map<String, dynamic>.from(decoded));
+    return TriageResponse(
+      result: result,
+      model: response.model,
+      promptTokens: response.promptEvalCount,
+      completionTokens: response.evalCount,
+      durationMs: response.durationMs,
+    );
+  }
+
+  String _stripMarkdownCodeFences(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('```')) return trimmed;
+
+    final lines = trimmed.split('\n');
+    if (lines.length >= 2 && lines.last.trim().startsWith('```')) {
+      return lines.sublist(1, lines.length - 1).join('\n').trim();
+    }
+    return trimmed;
   }
 }
