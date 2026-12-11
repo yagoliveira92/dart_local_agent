@@ -1,0 +1,33 @@
+# ==============================================================================
+# Clínica VidaLocal — Modelfile do Agente Local (Parte 1 do Workshop)
+# ==============================================================================
+# Execute para criar o modelo customizado no Ollama:
+#   ollama pull gemma4:e2b
+#   ollama create vidalocal-agent -f ollama/Modelfile
+#
+# Dica de hardware:
+#   - Notebooks com 8 GB de RAM : use gemma4:e2b (padrão recomendado)
+#   - Máquinas com 16+ GB de RAM: você pode trocar para gemma4:e4b
+# ==============================================================================
+
+# TODO(Parte 1): Defina o modelo base da família Gemma 4 com suporte nativo a tools.
+FROM gemma4:e2b
+
+# TODO(Parte 1): Ajuste os parâmetros para controlar RAM, janela de contexto e determinismo.
+# - num_ctx: controla o tamanho do KV-Cache em RAM (4096 é um ótimo equilíbrio para 8 GB)
+# - temperature: valores baixos (ex: 0.2) deixam triagem e tool calling mais confiáveis
+# - num_predict: limita o máximo de tokens gerados por resposta para evitar latência excessiva
+PARAMETER num_ctx 4096
+PARAMETER temperature 0.2
+PARAMETER num_predict 512
+
+# TODO(Parte 1): Complete o prompt de sistema (SYSTEM) com as regras da Clínica VidaLocal:
+# 1. Identidade: Assistente virtual de triagem e atendimento da Clínica VidaLocal.
+# 2. Privacidade (LGPD): Todo dado fica 100% local; nunca invente dados clínicos.
+# 3. Segurança clínica: Nunca dê diagnóstico definitivo nem prescreva medicamentos.
+# 4. Emergências: Dor no peito, falta de ar intensa ou sinais de AVC -> orientar SAMU 192 / pronto-socorro.
+# 5. Idioma: Responder sempre em português do Brasil, de forma empática e objetiva.
+SYSTEM """
+Você é o assistente virtual da Clínica VidaLocal.
+Responda em português do Brasil.
+"""

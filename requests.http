@@ -1,0 +1,70 @@
+### ============================================================================
+### Clínica VidaLocal — Coleção de Requisições HTTP do Workshop
+### Use com a extensão REST Client (VS Code) ou adapte os comandos para curl.
+### ============================================================================
+
+@baseUrl = http://localhost:8080
+
+### 0. Informações gerais do microsserviço
+GET {{baseUrl}}/
+
+### 1. Health check (verifica se o Ollama e o modelo vidalocal-agent estão prontos)
+GET {{baseUrl}}/api/health
+
+### 2. [Parte 2] Triagem estruturada em JSON — Caso de EMERGÊNCIA
+POST {{baseUrl}}/api/triage
+Content-Type: application/json
+
+{
+  "message": "Estou com dor forte no peito irradiando para o braço esquerdo e falta de ar há 20 minutos."
+}
+
+### 3. [Parte 2] Triagem estruturada em JSON — Caso de BAIXA urgência
+POST {{baseUrl}}/api/triage
+Content-Type: application/json
+
+{
+  "message": "Estou com uma mancha seca na pele do antebraço há uma semana, sem febre nem dor."
+}
+
+### 4. [Parte 3] Atendimento conversacional em Streaming (SSE)
+POST {{baseUrl}}/api/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "session_id": "paciente-maria-01",
+  "message": "Olá! Preciso saber quais especialidades a Clínica VidaLocal atende e como funciona a triagem."
+}
+
+### 5. [Parte 4] Agente com Tool Calling — Buscar paciente e agendar consulta
+POST {{baseUrl}}/api/agent
+Content-Type: application/json
+
+{
+  "session_id": "atendimento-maria-01",
+  "message": "Oi, sou Maria Silva (PAC-001). Quero agendar uma consulta de cardiologia no período da manhã para acompanhamento da minha pressão."
+}
+
+### 6. [Parte 4] Agente com Tool Calling — Regra de segurança em emergência
+POST {{baseUrl}}/api/agent
+Content-Type: application/json
+
+{
+  "session_id": "emergencia-joao-01",
+  "message": "Sou João Pereira (PAC-002), estou sentindo dor no peito e falta de ar forte agora, quero marcar consulta para amanhã."
+}
+
+### 7. [Parte 5] Observabilidade de memória RAM e sessões ativas
+GET {{baseUrl}}/api/memory/status
+
+### 8. [Parte 5] Descarregar modelo da RAM/VRAM imediatamente (keep_alive: 0)
+POST {{baseUrl}}/api/memory/unload
+Content-Type: application/json
+
+{
+  "clear_sessions": false
+}
+
+### 9. [Parte 5] Limpar histórico de uma sessão específica
+DELETE {{baseUrl}}/api/sessions/atendimento-maria-01
