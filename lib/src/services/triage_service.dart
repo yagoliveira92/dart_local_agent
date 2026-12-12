@@ -1,7 +1,3 @@
-import 'dart:convert';
-
-import '../models/chat_message.dart';
-import '../models/ollama_models.dart';
 import '../models/triage_result.dart';
 import '../ollama/ollama_client.dart';
 
@@ -22,14 +18,14 @@ class TriageResponse {
   final int durationMs;
 
   Map<String, dynamic> toJson() => {
-        'triage': result.toJson(),
-        'metrics': {
-          'model': model,
-          'prompt_tokens': promptTokens,
-          'completion_tokens': completionTokens,
-          'duration_ms': durationMs,
-        },
-      };
+    'triage': result.toJson(),
+    'metrics': {
+      'model': model,
+      'prompt_tokens': promptTokens,
+      'completion_tokens': completionTokens,
+      'duration_ms': durationMs,
+    },
+  };
 }
 
 /// Serviço da Parte 2: Triagem clínica estruturada com JSON Schema no Ollama.
@@ -50,63 +46,16 @@ Regras:
 ''';
 
   Future<TriageResponse> analyzePatientMessage(String message) async {
-    final response = await ollamaClient.chat(
-      messages: [
-        ChatMessage.system(systemPrompt),
-        ChatMessage.user(message),
-      ],
-      format: TriageResult.jsonSchema,
-      temperature: 0.1,
-      numPredict: defaultNumPredict,
+    // TODO(Parte 2): Implemente a triagem estruturada chamando `ollamaClient.chat`.
+    // Dicas:
+    // 1. Monte `[ChatMessage.system(systemPrompt), ChatMessage.user(message)]`.
+    // 2. Passe `format: TriageResult.jsonSchema`, `temperature: 0.1` e `numPredict: defaultNumPredict`.
+    // 3. Remova eventuais cercas ```json, valide se o conteúdo não está vazio e capture
+    //    `FormatException` no `jsonDecode` lançando `OllamaException` (verifique `response.doneReason == 'length'`),
+    //    para que truncamento do modelo não seja mascarado como HTTP 400.
+    // 4. Converta para `TriageResult.fromJson(...)` e retorne `TriageResponse`.
+    throw UnimplementedError(
+      'Parte 2: implemente TriageService.analyzePatientMessage em lib/src/services/triage_service.dart',
     );
-
-    final cleaned = _stripMarkdownCodeFences(response.message.content);
-    if (cleaned.isEmpty) {
-      final truncationHint = response.doneReason == 'length'
-          ? ' O limite de tokens (num_predict) foi atingido durante a geração/raciocínio.'
-          : '';
-      throw OllamaException(
-        'O modelo retornou conteúdo vazio na triagem.$truncationHint',
-      );
-    }
-
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(cleaned);
-    } on FormatException catch (e) {
-      final truncationHint = response.doneReason == 'length'
-          ? ' Possível truncamento pelo limite de tokens (num_predict).'
-          : '';
-      throw OllamaException(
-        'O modelo retornou JSON inválido ou incompleto na triagem: ${e.message}.$truncationHint',
-        cause: e,
-      );
-    }
-
-    if (decoded is! Map) {
-      throw const OllamaException(
-        'O modelo não retornou um objeto JSON válido na triagem.',
-      );
-    }
-
-    final result = TriageResult.fromJson(Map<String, dynamic>.from(decoded));
-    return TriageResponse(
-      result: result,
-      model: response.model,
-      promptTokens: response.promptEvalCount,
-      completionTokens: response.evalCount,
-      durationMs: response.durationMs,
-    );
-  }
-
-  String _stripMarkdownCodeFences(String raw) {
-    final trimmed = raw.trim();
-    if (!trimmed.startsWith('```')) return trimmed;
-
-    final lines = trimmed.split('\n');
-    if (lines.length >= 2 && lines.last.trim().startsWith('```')) {
-      return lines.sublist(1, lines.length - 1).join('\n').trim();
-    }
-    return trimmed;
   }
 }

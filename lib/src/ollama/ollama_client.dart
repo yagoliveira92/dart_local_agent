@@ -21,6 +21,7 @@ class OllamaClient {
   Uri _uri(String path) => Uri.parse('${config.ollamaHost}$path');
 
   /// Verifica se o daemon do Ollama está acessível e se o modelo configurado existe.
+  /// (Já implementado para você validar o ambiente com `GET /api/health`.)
   Future<OllamaHealthStatus> checkHealth() async {
     try {
       final response = await _httpClient
@@ -84,6 +85,7 @@ class OllamaClient {
   }
 
   /// Lista os modelos atualmente carregados em memória RAM/VRAM (`GET /api/ps`).
+  /// (Já implementado para observabilidade em `GET /api/memory/status`.)
   Future<List<OllamaRunningModel>> listRunningModels() async {
     try {
       final response = await _httpClient
@@ -124,172 +126,48 @@ class OllamaClient {
     double? temperature,
     int? numPredict,
   }) async {
-    if (format != null && tools != null && tools.isNotEmpty) {
-      throw const OllamaException(
-        'Não envie "format" e "tools" simultaneamente para /api/chat no Ollama.',
-      );
-    }
-
-    final payload = <String, dynamic>{
-      'model': config.ollamaModel,
-      'stream': false,
-      'messages': messages.map((m) => m.toJson()).toList(),
-      'options': {
-        'num_ctx': config.numCtx,
-        'temperature': ?temperature,
-        'num_predict': ?numPredict,
-      },
-      'keep_alive': config.keepAlive,
-      'format': ?format,
-      if (tools != null && tools.isNotEmpty) 'tools': tools,
-    };
-
-    try {
-      final response = await _httpClient
-          .post(
-            _uri('/api/chat'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode(payload),
-          )
-          .timeout(config.ollamaTimeout);
-
-      if (response.statusCode != 200) {
-        throw _buildHttpException(response.statusCode, response.body);
-      }
-
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-      return OllamaChatResponse.fromJson(decoded);
-    } on OllamaException {
-      rethrow;
-    } on TimeoutException catch (e) {
-      throw OllamaException(
-        'Timeout após ${config.ollamaTimeoutSeconds}s aguardando resposta do Ollama.',
-        cause: e,
-      );
-    } on SocketException catch (e) {
-      throw OllamaException(
-        'Não foi possível conectar ao Ollama em ${config.ollamaHost}.',
-        cause: e,
-      );
-    } on FormatException catch (e) {
-      throw OllamaException(
-        'Resposta JSON inválida recebida do Ollama: ${e.message}',
-        cause: e,
-      );
-    }
+    // TODO(Parte 2): Implemente a chamada síncrona (não-streaming) para POST /api/chat.
+    // Dicas:
+    // 1. Valide que `format` e `tools` não sejam enviados ao mesmo tempo.
+    // 2. Monte o payload com:
+    //    - 'model': config.ollamaModel
+    //    - 'stream': false
+    //    - 'messages': messages.map((m) => m.toJson()).toList()
+    //    - 'options': {'num_ctx': config.numCtx, 'temperature': ?temperature, 'num_predict': ?numPredict}
+    //    - 'keep_alive': config.keepAlive
+    //    - 'format': ?format
+    //    - if (tools != null && tools.isNotEmpty) 'tools': tools
+    // 3. Use `_httpClient.post(_uri('/api/chat'), ...)` com `config.ollamaTimeout`.
+    // 4. Trate erros de rede (`SocketException`, `TimeoutException`) e HTTP != 200
+    //    lançando `OllamaException`.
+    throw UnimplementedError(
+      'Parte 2: implemente OllamaClient.chat em lib/src/ollama/ollama_client.dart',
+    );
   }
 
   /// Envia uma conversa para `POST /api/chat` com `stream: true` (NDJSON).
   Stream<OllamaStreamChunk> chatStream({
     required List<ChatMessage> messages,
     double? temperature,
-  }) async* {
-    final payload = <String, dynamic>{
-      'model': config.ollamaModel,
-      'stream': true,
-      'messages': messages.map((m) => m.toJson()).toList(),
-      'options': {
-        'num_ctx': config.numCtx,
-        'temperature': ?temperature,
-      },
-      'keep_alive': config.keepAlive,
-    };
-
-    final request = http.Request('POST', _uri('/api/chat'))
-      ..headers['Content-Type'] = 'application/json'
-      ..body = jsonEncode(payload);
-
-    final http.StreamedResponse streamedResponse;
-    try {
-      streamedResponse =
-          await _httpClient.send(request).timeout(config.ollamaTimeout);
-    } on TimeoutException catch (e) {
-      throw OllamaException(
-        'Timeout ao iniciar streaming com o Ollama.',
-        cause: e,
-      );
-    } on SocketException catch (e) {
-      throw OllamaException(
-        'Não foi possível conectar ao Ollama em ${config.ollamaHost}.',
-        cause: e,
-      );
-    }
-
-    if (streamedResponse.statusCode != 200) {
-      final errorBody = await streamedResponse.stream.bytesToString();
-      throw _buildHttpException(streamedResponse.statusCode, errorBody);
-    }
-
-    final lines = streamedResponse.stream
-        .transform(utf8.decoder)
-        .transform(const LineSplitter());
-
-    await for (final line in lines) {
-      final trimmed = line.trim();
-      if (trimmed.isEmpty) continue;
-
-      final decoded = jsonDecode(trimmed) as Map<String, dynamic>;
-      if (decoded['error'] != null) {
-        throw OllamaException(decoded['error'].toString());
-      }
-      yield OllamaStreamChunk.fromJson(decoded);
-    }
+  }) {
+    // TODO(Parte 3): Transforme este método em `async*` e faça streaming de chunks NDJSON.
+    // Dicas:
+    // 1. Crie um `http.Request('POST', _uri('/api/chat'))` com `'stream': true`.
+    // 2. Envie via `await _httpClient.send(request).timeout(config.ollamaTimeout)`.
+    // 3. Verifique se `streamedResponse.statusCode == 200` (senão leia o corpo e lance OllamaException).
+    // 4. Encadeie `streamedResponse.stream.transform(utf8.decoder).transform(const LineSplitter())`.
+    // 5. Para cada linha não vazia, decodifique o JSON e faça `yield OllamaStreamChunk.fromJson(...)`.
+    throw UnimplementedError(
+      'Parte 3: implemente OllamaClient.chatStream em lib/src/ollama/ollama_client.dart',
+    );
   }
 
   /// Solicita ao Ollama o descarregamento imediato do modelo da RAM/VRAM.
   Future<void> unloadModel() async {
-    try {
-      final response = await _httpClient
-          .post(
-            _uri('/api/generate'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'model': config.ollamaModel,
-              'keep_alive': 0,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode != 200 && response.statusCode != 404) {
-        throw _buildHttpException(response.statusCode, response.body);
-      }
-    } on OllamaException {
-      rethrow;
-    } on TimeoutException catch (e) {
-      throw OllamaException(
-        'Timeout ao solicitar descarga do modelo da memória.',
-        cause: e,
-      );
-    } on SocketException catch (e) {
-      throw OllamaException(
-        'Não foi possível conectar ao Ollama em ${config.ollamaHost}.',
-        cause: e,
-      );
-    }
-  }
-
-  OllamaException _buildHttpException(int statusCode, String body) {
-    var detail = body.trim();
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map && decoded['error'] != null) {
-        detail = decoded['error'].toString();
-      }
-    } catch (_) {
-      // Mantém corpo bruto quando não é JSON.
-    }
-
-    if (statusCode == 404) {
-      return OllamaException(
-        'Modelo "${config.ollamaModel}" não encontrado no Ollama. '
-        'Execute: ollama create ${config.ollamaModel} -f ollama/Modelfile ($detail)',
-        statusCode: statusCode,
-      );
-    }
-
-    return OllamaException(
-      'Erro HTTP $statusCode do Ollama: $detail',
-      statusCode: statusCode,
+    // TODO(Parte 5): Envie POST /api/generate com {'model': config.ollamaModel, 'keep_alive': 0}
+    // para liberar imediatamente os pesos do modelo da memória RAM/VRAM.
+    throw UnimplementedError(
+      'Parte 5: implemente OllamaClient.unloadModel em lib/src/ollama/ollama_client.dart',
     );
   }
 

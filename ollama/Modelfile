@@ -1,33 +1,33 @@
 # ==============================================================================
-# Clínica VidaLocal — Modelfile do Agente Local (Solução Completa)
+# Clínica VidaLocal — Modelfile do Agente Local (Parte 1 do Workshop)
 # ==============================================================================
-# Para construir o modelo no Ollama:
+# Execute para criar o modelo customizado no Ollama:
 #   ollama pull gemma4:e2b
 #   ollama create vidalocal-agent -f ollama/Modelfile
 #
-# Para máquinas com 16+ GB de RAM, você pode alterar `FROM gemma4:e2b` para
-# `FROM gemma4:e4b` se desejar respostas ainda mais detalhadas.
+# Dica de hardware:
+#   - Notebooks com 8 GB de RAM : use gemma4:e2b (padrão recomendado)
+#   - Máquinas com 16+ GB de RAM: você pode trocar para gemma4:e4b
 # ==============================================================================
 
+# TODO(Parte 1): Defina o modelo base da família Gemma 4 com suporte nativo a tools.
 FROM gemma4:e2b
 
-# Controla o tamanho do KV-Cache em memória RAM (equilíbrio para notebooks de 8 GB)
+# TODO(Parte 1): Ajuste os parâmetros para controlar RAM, janela de contexto e determinismo.
+# - num_ctx: controla o tamanho do KV-Cache em RAM (4096 é um ótimo equilíbrio para 8 GB)
+# - temperature: valores baixos (ex: 0.2) deixam triagem e tool calling mais confiáveis
+# - num_predict: limita tokens gerados por turno (cobrindo raciocínio/thinking + saída JSON estruturada)
 PARAMETER num_ctx 4096
-
-# Baixa temperatura para respostas clínicas determinísticas e tool calling preciso
 PARAMETER temperature 0.2
-PARAMETER top_p 0.9
-
-# Limita tokens gerados por turno (cobrindo raciocínio/thinking + saída JSON estruturada)
 PARAMETER num_predict 2048
 
+# TODO(Parte 1): Complete o prompt de sistema (SYSTEM) com as regras da Clínica VidaLocal:
+# 1. Identidade: Assistente virtual de triagem e atendimento da Clínica VidaLocal.
+# 2. Privacidade (LGPD): Todo dado fica 100% local; nunca invente dados clínicos.
+# 3. Segurança clínica: Nunca dê diagnóstico definitivo nem prescreva medicamentos.
+# 4. Emergências: Dor no peito, falta de ar intensa ou sinais de AVC -> orientar SAMU 192 / pronto-socorro.
+# 5. Idioma: Responder sempre em português do Brasil, de forma empática e objetiva.
 SYSTEM """
-Você é o assistente virtual de triagem e atendimento da Clínica VidaLocal.
-Responda sempre em português do Brasil, de forma empática, clara e objetiva.
-
-Regras obrigatórias de segurança e privacidade (LGPD):
-1. Todo o processamento ocorre 100% localmente; nunca invente IDs de pacientes, médicos, horários ou protocolos.
-2. Nunca forneça diagnósticos médicos definitivos nem prescreva medicamentos.
-3. Em caso de sinais de emergência (dor no peito, falta de ar intensa, desmaio ou sinais de AVC), oriente procurar imediatamente o pronto-socorro ou acionar o SAMU (192).
-4. Quando utilizar ferramentas locais, baseie suas respostas exclusivamente nos dados retornados por elas.
+Você é o assistente virtual da Clínica VidaLocal.
+Responda em português do Brasil.
 """
