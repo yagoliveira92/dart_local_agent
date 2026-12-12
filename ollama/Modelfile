@@ -16,10 +16,10 @@ FROM gemma4:e2b
 # TODO(Parte 1): Ajuste os parâmetros para controlar RAM, janela de contexto e determinismo.
 # - num_ctx: controla o tamanho do KV-Cache em RAM (4096 é um ótimo equilíbrio para 8 GB)
 # - temperature: valores baixos (ex: 0.2) deixam triagem e tool calling mais confiáveis
-# - num_predict: limita o máximo de tokens gerados por resposta para evitar latência excessiva
+# - num_predict: limita tokens gerados por turno (cobrindo raciocínio/thinking + saída JSON estruturada)
 PARAMETER num_ctx 4096
 PARAMETER temperature 0.2
-PARAMETER num_predict 512
+PARAMETER num_predict 2048
 
 # TODO(Parte 1): Complete o prompt de sistema (SYSTEM) com as regras da Clínica VidaLocal:
 # 1. Identidade: Assistente virtual de triagem e atendimento da Clínica VidaLocal.

@@ -34,6 +34,8 @@ class TriageService {
 
   final OllamaClient ollamaClient;
 
+  static const int defaultNumPredict = 2048;
+
   static const String systemPrompt = '''
 Você é um especialista em triagem clínica inicial da Clínica VidaLocal.
 Analise a mensagem do paciente e classifique a urgência estritamente conforme o schema JSON exigido.
@@ -47,8 +49,10 @@ Regras:
     // TODO(Parte 2): Implemente a triagem estruturada chamando `ollamaClient.chat`.
     // Dicas:
     // 1. Monte `[ChatMessage.system(systemPrompt), ChatMessage.user(message)]`.
-    // 2. Passe `format: TriageResult.jsonSchema` e `temperature: 0.1`.
-    // 3. Faça `jsonDecode` do `response.message.content` (removendo eventuais cercas ```json).
+    // 2. Passe `format: TriageResult.jsonSchema`, `temperature: 0.1` e `numPredict: defaultNumPredict`.
+    // 3. Remova eventuais cercas ```json, valide se o conteúdo não está vazio e capture
+    //    `FormatException` no `jsonDecode` lançando `OllamaException` (verifique `response.doneReason == 'length'`),
+    //    para que truncamento do modelo não seja mascarado como HTTP 400.
     // 4. Converta para `TriageResult.fromJson(...)` e retorne `TriageResponse`.
     throw UnimplementedError(
       'Parte 2: implemente TriageService.analyzePatientMessage em lib/src/services/triage_service.dart',

@@ -102,7 +102,7 @@ curl http://localhost:8080/api/health
 - [`lib/src/api/agent_router.dart`](lib/src/api/agent_router.dart) & [`lib/src/api/middleware.dart`](lib/src/api/middleware.dart) — Rotas REST/SSE e cabeçalho `X-Privacy-Mode: local-only`.
 
 ### Os 6 arquivos onde você vai colocar a mão na massa (`TODO`)
-1. [`ollama/Modelfile`](ollama/Modelfile) — **(Parte 1)** Persona, `num_ctx`, `temperature` e regras éticas.
+1. [`ollama/Modelfile`](ollama/Modelfile) — **(Parte 1)** Persona, `num_ctx`, `num_predict`, `temperature` e regras éticas.
 2. [`lib/src/ollama/ollama_client.dart`](lib/src/ollama/ollama_client.dart) — **(Partes 2, 3 e 5)** Cliente REST/NDJSON puro em Dart.
 3. [`lib/src/services/triage_service.dart`](lib/src/services/triage_service.dart) — **(Parte 2)** Triagem estruturada em JSON Schema.
 4. [`lib/src/services/chat_stream_service.dart`](lib/src/services/chat_stream_service.dart) — **(Parte 3)** Atendimento com *streaming* de tokens via SSE.
@@ -141,6 +141,8 @@ curl -X POST http://localhost:8080/api/triage \
   -H "Content-Type: application/json" \
   -d '{"message": "Estou com dor forte no peito irradiando para o braço esquerdo e falta de ar."}'
 ```
+
+> **Dica de Gemma 4 + `num_predict`:** O `gemma4:e2b` usa tokens de raciocínio (*thinking*) que contam dentro do mesmo teto de `num_predict` antes da resposta JSON — por isso usamos `num_predict: 2048` no `Modelfile` e em `TriageService.defaultNumPredict`. Não force `think: false` junto com `format` (pode quebrar a gramática JSON em alguns builds do Ollama) e capture `FormatException` no `jsonDecode` lançando `OllamaException` (HTTP `503`), evitando que um JSON truncado seja mascarado como HTTP `400`.
 
 ---
 
@@ -202,6 +204,7 @@ curl http://localhost:8080/api/memory/status
 | :--- | :--- | :--- |
 | `Ollama inacessível` no `/api/health` | O daemon do Ollama não está rodando | Abra o app do Ollama ou execute `ollama serve` |
 | `model_ready: false` / HTTP 424 | O `Modelfile` ainda não foi compilado | Execute `ollama create vidalocal-agent -f ollama/Modelfile` |
+| JSON vazio / `Unexpected end of input` na triagem | Gemma 4 atingiu `num_predict` durante o raciocínio (*thinking*) antes de concluir o JSON (`done_reason: "length"`) | Use `PARAMETER num_predict 2048` no `Modelfile` (recrie com `ollama create`), passe `numPredict: 2048` em `OllamaClient.chat` e converta `FormatException` em `OllamaException` (HTTP `503`) |
 | `tool_calls` vem vazio ao usar `format` | Conflito do Ollama quando `format` e `tools` vão juntos | Nunca envie `format` e `tools` na mesma chamada `/api/chat` |
 | `does not support tools` | Uso de `gemma3:4b` no lugar de `gemma4:e2b` | Use `FROM gemma4:e2b` (ou `gemma4:e4b`) no `Modelfile` |
 | `curl` exibe tudo de uma vez no SSE | Buffering do próprio `curl` | Passe a flag `-N` (`curl -N ...`) |

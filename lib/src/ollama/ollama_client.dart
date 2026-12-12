@@ -124,6 +124,7 @@ class OllamaClient {
     Map<String, dynamic>? format,
     List<Map<String, dynamic>>? tools,
     double? temperature,
+    int? numPredict,
   }) async {
     // TODO(Parte 2): Implemente a chamada síncrona (não-streaming) para POST /api/chat.
     // Dicas:
@@ -132,9 +133,9 @@ class OllamaClient {
     //    - 'model': config.ollamaModel
     //    - 'stream': false
     //    - 'messages': messages.map((m) => m.toJson()).toList()
-    //    - 'options': {'num_ctx': config.numCtx, if (temperature != null) 'temperature': temperature}
+    //    - 'options': {'num_ctx': config.numCtx, 'temperature': ?temperature, 'num_predict': ?numPredict}
     //    - 'keep_alive': config.keepAlive
-    //    - if (format != null) 'format': format
+    //    - 'format': ?format
     //    - if (tools != null && tools.isNotEmpty) 'tools': tools
     // 3. Use `_httpClient.post(_uri('/api/chat'), ...)` com `config.ollamaTimeout`.
     // 4. Trate erros de rede (`SocketException`, `TimeoutException`) e HTTP != 200

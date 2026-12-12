@@ -9,11 +9,15 @@ class FakeOllamaServer {
     this.modelName = 'vidalocal-agent',
     this.simulateModelMissing = false,
     this.forceEndlessToolLoop = false,
+    this.forcedTriageContent,
+    this.forcedDoneReason,
   });
 
   final String modelName;
   bool simulateModelMissing;
   bool forceEndlessToolLoop;
+  String? forcedTriageContent;
+  String? forcedDoneReason;
 
   HttpServer? _server;
   bool modelLoadedInRam = true;
@@ -136,6 +140,22 @@ class FakeOllamaServer {
 
     // Caso 1: Triagem estruturada (JSON Schema via format).
     if (hasFormat) {
+      if (forcedTriageContent != null) {
+        await _writeJson(response, 200, {
+          'model': modelName,
+          'message': {
+            'role': 'assistant',
+            'content': forcedTriageContent,
+          },
+          'done': true,
+          'done_reason': ?forcedDoneReason,
+          'prompt_eval_count': 85,
+          'eval_count': 512,
+          'total_duration': 240000000,
+        });
+        return;
+      }
+
       final userText = messages
           .lastWhere(
             (m) => m['role'] == 'user',
