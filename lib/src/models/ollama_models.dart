@@ -25,6 +25,7 @@ class OllamaChatResponse {
     required this.model,
     required this.message,
     required this.done,
+    this.doneReason,
     this.promptEvalCount = 0,
     this.evalCount = 0,
     this.totalDurationNs = 0,
@@ -33,6 +34,7 @@ class OllamaChatResponse {
   final String model;
   final ChatMessage message;
   final bool done;
+  final String? doneReason;
   final int promptEvalCount;
   final int evalCount;
   final int totalDurationNs;
@@ -49,6 +51,7 @@ class OllamaChatResponse {
       model: json['model']?.toString() ?? '',
       message: ChatMessage.fromJson(messageMap),
       done: json['done'] == true,
+      doneReason: json['done_reason']?.toString(),
       promptEvalCount: (json['prompt_eval_count'] as num?)?.toInt() ?? 0,
       evalCount: (json['eval_count'] as num?)?.toInt() ?? 0,
       totalDurationNs: (json['total_duration'] as num?)?.toInt() ?? 0,

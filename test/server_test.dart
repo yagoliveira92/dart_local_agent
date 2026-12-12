@@ -110,6 +110,26 @@ void main() {
     expect(response.body, contains('ollama create'));
   });
 
+  test(
+      'POST /api/triage retorna 503 (não 400) quando modelo retorna JSON truncado',
+      () async {
+    fakeOllama.forcedTriageContent = '{"urgencia": "baixa"';
+    fakeOllama.forcedDoneReason = 'length';
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/triage'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'message': 'Estou com uma vermelhidão na região da axila que não dói',
+      }),
+    );
+
+    expect(response.statusCode, 503);
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    expect(body['error'], contains('Ollama'));
+    expect(body['details'], contains('num_predict'));
+  });
+
   test('POST /api/triage classifica emergência em JSON estruturado', () async {
     final response = await http.post(
       Uri.parse('$baseUrl/api/triage'),

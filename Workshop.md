@@ -81,6 +81,7 @@ Ao final do workshop, cada participante terá construído e validado na própria
 - **Por que `gemma4:e2b` (e não `gemma3:4b`)?** Modelos `gemma3` padrão no Ollama não possuem template/flag nativo de `tools` (retornam `"does not support tools"`). A família **Gemma 4** já traz suporte nativo a *function calling* e ótimo desempenho em hardware modesto (~6 GB de RAM para `e2b`).
 - **`num_ctx 4096`:** Não deixe o modelo alocar 128K de contexto à toa — o KV-Cache cresce com `num_ctx` e pode travar notebooks de 8 GB.
 - **`temperature 0.2`:** Reduz alucinações em triagem clínica e argumentos de ferramentas.
+- **`num_predict 2048`:** Tokens de raciocínio (*thinking*) do Gemma 4 compartilham o orçamento de `num_predict`, portanto valores baixos como `512` podem truncar o JSON estruturado (`done_reason: "length"`).
 
 **Live-coding em [`ollama/Modelfile`](ollama/Modelfile):**
 Complete o bloco `SYSTEM """..."""` com a turma:
@@ -90,7 +91,7 @@ FROM gemma4:e2b
 PARAMETER num_ctx 4096
 PARAMETER temperature 0.2
 PARAMETER top_p 0.9
-PARAMETER num_predict 512
+PARAMETER num_predict 2048
 
 SYSTEM """
 Você é o assistente virtual de triagem e atendimento da Clínica VidaLocal.
@@ -122,15 +123,16 @@ curl http://localhost:8080/api/health
 - **Pegadinha real do Ollama + Gemma 4:**
   1. Nunca envie `format` e `tools` na mesma requisição (`/api/chat`) — o `format` força resposta textual JSON e suprime `tool_calls`.
   2. Não force `think: false` junto com `format` em versões recentes do Ollama/Gemma 4, pois pode quebrar a gramática JSON em alguns builds.
+  3. Como o *thinking* do Gemma 4 consome `num_predict` antes de escrever o JSON, o serviço envia `num_predict: 2048` e converte saída vazia ou `FormatException` em `OllamaException` (HTTP `503`) para que truncamentos não sejam mascarados como HTTP `400` (`Requisição inválida.`).
 
 **Live-coding:**
 1. Em [`lib/src/ollama/ollama_client.dart`](lib/src/ollama/ollama_client.dart), implemente `OllamaClient.chat(...)`:
    - `if (format != null && tools != null && tools.isNotEmpty) throw const OllamaException(...)`
-   - `POST /api/chat` com `stream: false`, `options: {'num_ctx': config.numCtx, if (temperature != null) 'temperature': temperature}`, `keep_alive: config.keepAlive`.
+   - `POST /api/chat` com `stream: false`, parâmetro opcional `int? numPredict` e `options: {'num_ctx': config.numCtx, if (temperature != null) 'temperature': temperature, if (numPredict != null) 'num_predict': numPredict}`, `keep_alive: config.keepAlive`.
    - Tratamento de `SocketException`, `TimeoutException` e `statusCode == 404` (dica de `ollama create`).
 2. Em [`lib/src/services/triage_service.dart`](lib/src/services/triage_service.dart), implemente `analyzePatientMessage`:
-   - Envia `[ChatMessage.system(systemPrompt), ChatMessage.user(message)]` com `format: TriageResult.jsonSchema` e `temperature: 0.1`.
-   - Limpa eventuais cercas ` ```json ` com helper defensivo, faz `jsonDecode` e retorna `TriageResponse`.
+   - Envia `[ChatMessage.system(systemPrompt), ChatMessage.user(message)]` com `format: TriageResult.jsonSchema`, `temperature: 0.1` e `numPredict: defaultNumPredict` (`2048`).
+   - Limpa eventuais cercas ` ```json ` com helper defensivo, valida se o conteúdo não está vazio, captura `FormatException` no `jsonDecode` lançando `OllamaException` (usando `response.doneReason == 'length'` para sinalizar truncamento) e retorna `TriageResponse`.
 
 **Validação ao vivo:**
 - Testar caso de **emergência** ("dor forte no peito irradiando para o braço esquerdo e falta de ar") -> `urgencia: "emergencia"`, `requer_atendimento_imediato: true`.

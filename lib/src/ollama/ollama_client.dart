@@ -122,6 +122,7 @@ class OllamaClient {
     Map<String, dynamic>? format,
     List<Map<String, dynamic>>? tools,
     double? temperature,
+    int? numPredict,
   }) async {
     if (format != null && tools != null && tools.isNotEmpty) {
       throw const OllamaException(
@@ -136,6 +137,7 @@ class OllamaClient {
       'options': {
         'num_ctx': config.numCtx,
         'temperature': ?temperature,
+        'num_predict': ?numPredict,
       },
       'keep_alive': config.keepAlive,
       'format': ?format,

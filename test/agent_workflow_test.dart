@@ -51,8 +51,44 @@ void main() {
         fakeOllama.recordedRequests.last['body'] as Map<String, dynamic>;
     expect(sentBody['format'], isA<Map>());
     expect(sentBody.containsKey('tools'), isFalse);
+    expect(sentBody.containsKey('think'), isFalse);
     expect((sentBody['options'] as Map)['num_ctx'], 4096);
+    expect((sentBody['options'] as Map)['num_predict'], 2048);
     expect(sentBody['keep_alive'], '5m');
+  });
+
+  test('Triagem lança OllamaException quando conteúdo vem vazio por num_predict',
+      () async {
+    fakeOllama.forcedTriageContent = '';
+    fakeOllama.forcedDoneReason = 'length';
+    final triageService = TriageService(ollamaClient: ollamaClient);
+
+    await expectLater(
+      () => triageService.analyzePatientMessage(
+        'Vermelhidão na região da axila que não dói',
+      ),
+      throwsA(
+        isA<OllamaException>()
+            .having((e) => e.message, 'message', contains('num_predict')),
+      ),
+    );
+  });
+
+  test('Triagem lança OllamaException quando JSON vem truncado por num_predict',
+      () async {
+    fakeOllama.forcedTriageContent = '{"urgencia": "baixa"';
+    fakeOllama.forcedDoneReason = 'length';
+    final triageService = TriageService(ollamaClient: ollamaClient);
+
+    await expectLater(
+      () => triageService.analyzePatientMessage(
+        'Vermelhidão na região da axila que não dói',
+      ),
+      throwsA(
+        isA<OllamaException>()
+            .having((e) => e.message, 'message', contains('num_predict')),
+      ),
+    );
   });
 
   test('ChatStreamService emite tokens em ordem e evento done final', () async {

@@ -18,8 +18,8 @@ PARAMETER num_ctx 4096
 PARAMETER temperature 0.2
 PARAMETER top_p 0.9
 
-# Limita tokens gerados por turno para manter latência previsível
-PARAMETER num_predict 512
+# Limita tokens gerados por turno (cobrindo raciocínio/thinking + saída JSON estruturada)
+PARAMETER num_predict 2048
 
 SYSTEM """
 Você é o assistente virtual de triagem e atendimento da Clínica VidaLocal.

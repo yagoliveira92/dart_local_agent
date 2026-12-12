@@ -38,6 +38,8 @@ class TriageService {
 
   final OllamaClient ollamaClient;
 
+  static const int defaultNumPredict = 2048;
+
   static const String systemPrompt = '''
 Você é um especialista em triagem clínica inicial da Clínica VidaLocal.
 Analise a mensagem do paciente e classifique a urgência estritamente conforme o schema JSON exigido.
@@ -55,10 +57,32 @@ Regras:
       ],
       format: TriageResult.jsonSchema,
       temperature: 0.1,
+      numPredict: defaultNumPredict,
     );
 
     final cleaned = _stripMarkdownCodeFences(response.message.content);
-    final decoded = jsonDecode(cleaned);
+    if (cleaned.isEmpty) {
+      final truncationHint = response.doneReason == 'length'
+          ? ' O limite de tokens (num_predict) foi atingido durante a geração/raciocínio.'
+          : '';
+      throw OllamaException(
+        'O modelo retornou conteúdo vazio na triagem.$truncationHint',
+      );
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(cleaned);
+    } on FormatException catch (e) {
+      final truncationHint = response.doneReason == 'length'
+          ? ' Possível truncamento pelo limite de tokens (num_predict).'
+          : '';
+      throw OllamaException(
+        'O modelo retornou JSON inválido ou incompleto na triagem: ${e.message}.$truncationHint',
+        cause: e,
+      );
+    }
+
     if (decoded is! Map) {
       throw const OllamaException(
         'O modelo não retornou um objeto JSON válido na triagem.',
